@@ -1,0 +1,1694 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Web Dahboard</title>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Leaflet 1.9.4 CSS & JS via jsDelivr (dengan fallback otomatis ke cdnjs di JS) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- MQTT.js CDN untuk koneksi WebSocket ke Broker MQTT -->
+  <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+
+  <!-- Lucide Icons CDN -->
+  <script src="https://unpkg.com/lucide@0.344.0/dist/umd/lucide.min.js"></script>
+
+  <style>
+    body {
+      background-color: #F8FAFC;
+      color: #0F172A;
+      font-family: 'Inter', sans-serif;
+      overflow-x: hidden;
+      transition: background-color 0.25s ease, color 0.25s ease;
+    }
+
+    html.dark body {
+      background-color: #09090B;
+      color: #FAFAFA;
+    }
+
+    /* Tinggi peta responsif untuk mobile dan desktop */
+    #map {
+      height: 440px;
+      width: 100%;
+      z-index: 1;
+      background-color: #E8EAED;
+    }
+
+    html.dark #map {
+      background-color: #09090B;
+    }
+
+    /* Filter mode gelap khusus lapisan tile jalan agar nama jalan & POI tetap lengkap tanpa API key */
+    .dark-street-tiles {
+      filter: invert(92%) hue-rotate(180deg) brightness(92%) contrast(92%);
+    }
+
+    @media (min-width: 640px) {
+      #map {
+        height: 540px;
+      }
+    }
+
+    @media (min-width: 1024px) {
+      #map {
+        height: 600px;
+      }
+    }
+
+    /* Gaya kartu kontrol mengambang: Putih bersih di Terang, Frosted Obsidian Glass di Gelap */
+    .gmaps-card {
+      background-color: #FFFFFF;
+      border-radius: 12px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.14);
+      transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    html.dark .gmaps-card {
+      background-color: rgba(17, 17, 19, 0.86);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    /* Animasi denyut radar biru / cyan menyala / merah saat SOS */
+    @keyframes pulseRing {
+      0% { transform: scale(0.75); opacity: 0.9; }
+      75% { transform: scale(2.5); opacity: 0; }
+      100% { transform: scale(2.5); opacity: 0; }
+    }
+
+    .marker-pulse {
+      position: absolute;
+      left: 50%;
+      bottom: -4px;
+      width: 24px;
+      height: 24px;
+      margin-left: -12px;
+      border-radius: 9999px;
+      background-color: rgba(26, 115, 232, 0.36);
+      animation: pulseRing 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+      pointer-events: none;
+    }
+
+    html.dark .marker-pulse {
+      background-color: rgba(56, 189, 248, 0.42);
+    }
+
+    .marker-pulse.sos {
+      background-color: rgba(239, 68, 68, 0.52);
+      animation-duration: 0.95s;
+    }
+
+    .leaflet-container {
+      font-family: 'Inter', sans-serif !important;
+      z-index: 1 !important;
+    }
+
+    /* Sembunyikan tulisan atribusi Leaflet & Data Peta di bagian bawah peta */
+    .leaflet-control-attribution {
+      display: none !important;
+    }
+
+    /* Styling InfoWindow modern */
+    .leaflet-popup-content-wrapper {
+      border-radius: 14px !important;
+      padding: 2px !important;
+      box-shadow: 0 4px 20px rgba(32, 33, 36, 0.22) !important;
+      border: 1px solid rgba(218, 220, 224, 0.8) !important;
+    }
+
+    html.dark .leaflet-popup-content-wrapper {
+      background-color: #141417 !important;
+      border: 1px solid rgba(255, 255, 255, 0.12) !important;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.8) !important;
+    }
+
+    .leaflet-popup-content {
+      margin: 12px 14px !important;
+    }
+
+    .leaflet-popup-tip-container {
+      display: none !important;
+    }
+
+    .leaflet-popup-close-button {
+      top: 8px !important;
+      right: 10px !important;
+      color: #5F6368 !important;
+      font-size: 18px !important;
+    }
+
+    html.dark .leaflet-popup-close-button {
+      color: #A1A1AA !important;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-sky-500/20 selection:text-sky-400">
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ===================================================================== -->
+  <!-- 1. TOP HEADER                                                         -->
+  <!-- ===================================================================== -->
+  <header class="sticky top-0 z-30 bg-white/95 dark:bg-[#09090B]/90 backdrop-blur-xl border-b border-slate-200/80 dark:border-zinc-800/80 transition-colors">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
+      <div class="flex items-center justify-between gap-3">
+
+        <!-- Kiri: Logo + Judul + Subtitle + Status Koneksi MQTT -->
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 flex items-center justify-center shadow-2xs dark:shadow-inner overflow-hidden flex-shrink-0">
+            <img
+              src="logo tongkat pintar.png"
+              alt="logo tongkat pintar"
+              class="w-full h-full object-contain scale-110 p-0.5"
+            />
+          </div>
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 dark:text-zinc-50 leading-snug truncate">
+                Tongkat Pintar Tunanetra V1.1
+              </h1>
+              <span id="connection-badge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs font-semibold bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-500/25">
+                <span class="w-1.5 h-1.5 rounded-full bg-amber-500 dark:bg-amber-400 animate-pulse"></span>
+                Menghubungkan...
+              </span>
+            </div>
+            <p class="text-[11px] sm:text-xs font-mono text-slate-500 dark:text-zinc-400 mt-0.5 truncate"></p>
+          </div>
+        </div>
+
+        <!-- Kanan: Tombol Pop-up Tema -->
+        <div class="flex items-center justify-end flex-shrink-0">
+          <button
+            type="button"
+            id="theme-trigger-btn"
+            onclick="openThemeModal()"
+            title="Atur tema gelap atau terang"
+            aria-label="Atur tema gelap atau terang"
+            class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl sm:rounded-full text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 shadow-2xs transition active:scale-95 touch-manipulation"
+          >
+            <i id="header-theme-icon" data-lucide="sun" class="w-3.5 h-3.5 flex-shrink-0"></i>
+            <span id="header-theme-label">Tema</span>
+          </button>
+        </div>
+
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- 2. NOTIFIKASI DARURAT SOS (MUNCUL SAAT TOMBOL TONGKAT DITEKAN)        -->
+  <!-- ===================================================================== -->
+  <div id="sos-banner" class="hidden bg-red-600 dark:bg-red-600/95 text-white border-b border-red-700 dark:border-red-500/50 shadow-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-start sm:items-center gap-2.5 min-w-0">
+        <i data-lucide="alert-triangle" class="w-5 h-5 text-white flex-shrink-0 mt-0.5 sm:mt-0 animate-bounce"></i>
+        <p id="sos-banner-text" class="text-xs sm:text-sm font-bold tracking-wide leading-snug">
+          DARURAT SOS — Tombol darurat tongkat ditekan! Koordinat: -2.548926, 118.014863
+        </p>
+      </div>
+      <button
+        type="button"
+        onclick="dismissSOS()"
+        title="Tutup notifikasi SOS"
+        aria-label="Tutup notifikasi SOS"
+        class="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition flex-shrink-0 touch-manipulation"
+      >
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- KONTEN UTAMA DASHBOARD                                                -->
+  <!-- ===================================================================== -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6">
+
+    <!-- =================================================================== -->
+    <!-- 3. PANEL NOTIFIKASI SOS (MUNCUL KETIKA TOMBOL SOS DITEKAN)          -->
+    <!-- =================================================================== -->
+    <section id="sos-notification-section" class="hidden">
+      <div class="bg-red-50/60 dark:bg-[#140C0E] rounded-2xl border-2 border-red-300 dark:border-red-500/40 shadow-xs overflow-hidden">
+        <div class="px-4 sm:px-5 py-3.5 bg-red-100/70 dark:bg-red-950/40 border-b border-red-200 dark:border-red-500/20 flex items-center justify-between gap-2.5">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-2.5 h-2.5 rounded-full bg-red-500 animate-ping flex-shrink-0"></span>
+            <i data-lucide="message-square-warning" class="w-4 h-4 text-red-600 dark:text-red-400 flex-shrink-0"></i>
+            <h2 class="text-sm font-extrabold text-red-900 dark:text-red-200 truncate">Notifikasi Darurat SMS (Modem 4G A7670E)</h2>
+          </div>
+
+          <div class="flex items-center gap-2 flex-shrink-0">
+            <span class="hidden sm:inline-block text-[11px] font-mono font-semibold text-red-900 dark:text-red-200 bg-white/90 dark:bg-zinc-900 px-2.5 py-1 rounded-lg border border-red-200 dark:border-zinc-800">
+              Pendamping: <span id="guardian-phone-display">0812-3456-7890</span>
+            </span>
+            <button
+              type="button"
+              onclick="togglePhoneEditor()"
+              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-zinc-900 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-zinc-800 border border-red-200 dark:border-zinc-800 transition touch-manipulation"
+            >
+              Ubah Nomor
+            </button>
+            <button
+              type="button"
+              onclick="dismissSOS()"
+              title="Tutup panel notifikasi"
+              aria-label="Tutup panel notifikasi"
+              class="w-7 h-7 rounded-lg bg-white/90 dark:bg-zinc-900 text-red-700 dark:text-red-300 hover:bg-red-200/70 dark:hover:bg-zinc-800 border border-red-200 dark:border-zinc-800 flex items-center justify-center transition touch-manipulation"
+            >
+              <i data-lucide="x" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Form Ubah Nomor Pendamping (Inline) -->
+        <div id="phone-editor-box" class="hidden px-4 sm:px-5 pt-3 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <input
+            type="text"
+            id="guardian-phone-input"
+            value="0812-3456-7890"
+            placeholder="Contoh: 0812-3456-7890"
+            class="flex-1 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-mono bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 border border-red-300 dark:border-zinc-700 focus:outline-none focus:border-red-500"
+          />
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              onclick="saveGuardianPhone()"
+              class="flex-1 sm:flex-none px-3.5 py-2 sm:py-1.5 rounded-lg text-xs font-semibold bg-red-600 hover:bg-red-500 text-white transition"
+            >
+              Simpan
+            </button>
+            <button
+              type="button"
+              onclick="togglePhoneEditor(false)"
+              class="flex-1 sm:flex-none px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-200 border border-slate-200 dark:border-zinc-700 transition"
+            >
+              Batal
+            </button>
+          </div>
+        </div>
+
+        <div id="sms-list" class="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-3">
+          <!-- Daftar Notifikasi SOS dirender via JS saat tombol ditekan -->
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- 4. PETA LOKASI REAL-TIME (FULL WIDTH RESPONSIF)                     -->
+    <!-- =================================================================== -->
+    <section class="bg-white dark:bg-[#111113] rounded-2xl border border-slate-200/90 dark:border-zinc-800/90 shadow-2xs dark:shadow-[0_16px_48px_rgba(0,0,0,0.65)] overflow-hidden transition-colors">
+      <!-- Kontainer Peta dengan Elemen Mengambang -->
+      <div class="relative w-full h-[440px] sm:h-[540px] lg:h-[600px] bg-slate-100 dark:bg-[#09090B] select-none">
+        <div id="map"></div>
+
+        <!-- A. Floating Location Pill (Pojok Kiri Atas Peta) -->
+        <div class="gmaps-card absolute top-3 left-3 z-[500] max-w-[calc(100%-76px)] sm:max-w-md px-3.5 sm:px-4 py-2.5 flex items-start gap-2.5">
+          <!-- Ikon Pin Merah -->
+          <div class="mt-0.5 flex-shrink-0">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M12 2C8.13 2 5 5.13 5 9C5 14.25 12 22 12 22C12 22 19 14.25 19 9C19 5.13 15.87 2 12 2Z" fill="#EF4444"/>
+              <circle cx="12" cy="9" r="2.8" fill="#7F1D1D"/>
+            </svg>
+          </div>
+          <div class="min-w-0 flex-1">
+            <p id="map-area-label" class="text-xs font-bold text-slate-900 dark:text-zinc-100 truncate">
+              Menunggu data GPS dari hardware...
+            </p>
+            <div class="flex items-center gap-1.5 mt-0.5">
+              <button
+                type="button"
+                onclick="copyCoordinates()"
+                title="Salin koordinat GPS"
+                id="map-coord-pill"
+                class="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold text-[#1A73E8] dark:text-sky-400 hover:underline focus:outline-none"
+              >
+                <span class="w-1.5 h-1.5 rounded-full bg-[#1A73E8] dark:bg-sky-400"></span>
+                -2.548926, 118.014863
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- B. Card Bulat Kecil Riwayat Lokasi & Ekspor CSV (Pojok Kanan Atas Peta) -->
+        <button
+          type="button"
+          id="card-history-trigger"
+          onclick="openHistoryModal()"
+          title="Buka Riwayat Lokasi & Ekspor CSV"
+          aria-label="Buka Riwayat Lokasi dan Ekspor CSV"
+          class="gmaps-card absolute top-3 right-3 z-[500] w-12 h-12 !rounded-full flex items-center justify-center text-slate-700 dark:text-zinc-200 hover:text-indigo-600 dark:hover:text-sky-400 hover:bg-indigo-50/70 dark:hover:bg-zinc-800/90 transition active:scale-95 focus:outline-none focus:ring-2 focus:ring-sky-500/40 touch-manipulation"
+        >
+          <i data-lucide="history" class="w-5 h-5"></i>
+          <span
+            id="history-mini-badge"
+            class="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-indigo-600 dark:bg-sky-500 text-white dark:text-zinc-950 text-[10px] font-extrabold flex items-center justify-center shadow-xs border-2 border-white dark:border-zinc-950"
+          >
+            0
+          </span>
+        </button>
+
+        <!-- C. Floating Layer Switcher Thumbnail (Pojok Kiri Bawah Peta) -->
+        <button
+          type="button"
+          id="layer-switcher-thumb"
+          onclick="toggleMapLayer()"
+          title="Ganti tampilan Peta / Satelit"
+          aria-label="Ganti tampilan Peta atau Satelit"
+          class="gmaps-card absolute bottom-4 left-3 z-[500] p-1 w-[68px] h-[68px] overflow-hidden group transition-transform active:scale-95 focus:outline-none touch-manipulation"
+        >
+          <div class="relative w-full h-full rounded-[8px] overflow-hidden">
+            <!-- Pratinjau Satelit (tampil saat mode Peta aktif) -->
+            <div id="thumb-bg-satellite" class="w-full h-full bg-gradient-to-br from-emerald-950 via-teal-900 to-zinc-900 relative">
+              <div class="absolute inset-0 opacity-40" style="background-image: radial-gradient(#a7f3d0 1px, transparent 1px); background-size: 8px 8px;"></div>
+              <div class="absolute top-2 left-1 right-2 h-1 bg-amber-300/60 rotate-12 rounded-full"></div>
+            </div>
+            <!-- Pratinjau Peta Jalan (tampil saat mode Satelit aktif) -->
+            <div id="thumb-bg-street" class="hidden w-full h-full bg-[#F1F3F4] dark:bg-zinc-900 relative">
+              <div class="absolute inset-x-0 top-5 h-2 bg-[#FBC02D]/80 dark:bg-sky-500/40"></div>
+              <div class="absolute inset-y-0 left-6 w-2 bg-white dark:bg-zinc-800 border-x border-slate-300 dark:border-zinc-700"></div>
+              <div class="absolute top-1.5 right-1.5 w-5 h-4 rounded-xs bg-[#CEEAD6] dark:bg-emerald-950"></div>
+            </div>
+            <!-- Label bawah thumbnail -->
+            <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent pt-3 pb-1 px-1 flex items-center justify-center gap-1">
+              <i data-lucide="layers" class="w-2.5 h-2.5 text-white"></i>
+              <span id="layer-thumb-label" class="text-[11px] font-bold text-white tracking-tight">Satelit</span>
+            </div>
+          </div>
+        </button>
+
+        <!-- D. Floating Controls: Pusatkan Lokasi + Zoom +/- (Pojok Kanan Bawah Peta) -->
+        <div class="absolute bottom-5 sm:bottom-6 right-3 z-[500] flex flex-col items-center gap-2.5">
+          <!-- Tombol Pusatkan Lokasi (My Location / Target GPS) -->
+          <button
+            type="button"
+            onclick="centerMap()"
+            title="Pusatkan ke lokasi tongkat"
+            aria-label="Pusatkan Lokasi"
+            class="gmaps-card w-10 h-10 flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:text-[#1A73E8] dark:hover:text-sky-400 hover:bg-slate-50 dark:hover:bg-zinc-800/90 transition active:scale-95 touch-manipulation"
+          >
+            <i data-lucide="locate-fixed" class="w-5 h-5"></i>
+          </button>
+
+          <!-- Tumpukan Tombol Zoom '+' dan '-' -->
+          <div class="gmaps-card flex flex-col divide-y divide-slate-200 dark:divide-zinc-800 overflow-hidden">
+            <button
+              type="button"
+              onclick="zoomInMap()"
+              title="Perbesar peta"
+              aria-label="Perbesar peta"
+              class="w-10 h-10 flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-zinc-800/90 transition active:bg-slate-100 touch-manipulation"
+            >
+              <i data-lucide="plus" class="w-5 h-5"></i>
+            </button>
+            <button
+              type="button"
+              onclick="zoomOutMap()"
+              title="Perkecil peta"
+              aria-label="Perkecil peta"
+              class="w-10 h-10 flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-zinc-800/90 transition active:bg-slate-100 touch-manipulation"
+            >
+              <i data-lucide="minus" class="w-5 h-5"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Legenda Bawah Peta -->
+      <div class="px-4 sm:px-5 py-3 bg-white dark:bg-[#111113] border-t border-slate-100 dark:border-zinc-800/90 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-zinc-400 transition-colors">
+        <div class="flex flex-wrap items-center gap-3.5 sm:gap-5">
+          <span class="inline-flex items-center gap-1.5">
+            <span class="w-2.5 h-2.5 rounded-full bg-[#1A73E8] dark:bg-sky-400 dark:shadow-[0_0_8px_#38BDF8] inline-block"></span>
+            Posisi Terkini
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <span class="w-2.5 h-2.5 rounded-full bg-white dark:bg-zinc-900 border-2 border-[#1967D2] dark:border-sky-400 inline-block"></span>
+            Titik Riwayat
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <span class="inline-flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-[#1A73E8] dark:bg-sky-400"></span>
+              <span class="w-1.5 h-1.5 rounded-full bg-[#1A73E8] dark:bg-sky-400"></span>
+              <span class="w-1.5 h-1.5 rounded-full bg-[#1A73E8] dark:bg-sky-400"></span>
+            </span>
+            Jejak Terputus
+          </span>
+        </div>
+        <span id="last-updated-text" class="text-[11px] sm:text-xs font-mono">Menunggu pembaruan perangkat...</span>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- 5. POP-UP MODAL RIWAYAT LOKASI & EKSPOR CSV                           -->
+  <!-- ===================================================================== -->
+  <div
+    id="history-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="history-modal-title"
+    class="hidden fixed inset-0 z-[1200] flex items-end sm:items-center justify-center p-0 sm:p-4"
+  >
+    <!-- Backdrop Gelap -->
+    <div
+      onclick="closeHistoryModal()"
+      class="fixed inset-0 bg-slate-900/50 dark:bg-black/80 backdrop-blur-xs transition-opacity"
+    ></div>
+
+    <!-- Konten Pop-up Modal -->
+    <div class="relative z-10 w-full sm:max-w-2xl bg-white dark:bg-[#111113] rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-zinc-800 shadow-2xl overflow-hidden flex flex-col max-h-[85vh] transition-colors">
+      <!-- Handle bar visual khusus tampilan mobile -->
+      <div class="sm:hidden flex justify-center pt-2.5 pb-1">
+        <div class="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-zinc-700"></div>
+      </div>
+
+      <!-- Header Modal -->
+      <div class="px-5 py-4 border-b border-slate-100 dark:border-zinc-800/90 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-sky-500/10 text-indigo-600 dark:text-sky-400 border border-transparent dark:border-sky-500/20 flex items-center justify-center flex-shrink-0">
+            <i data-lucide="map-pin" class="w-4 h-4"></i>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h2 id="history-modal-title" class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-zinc-50 truncate">
+                Riwayat Lokasi Perjalanan
+              </h2>
+              <span id="history-count-badge" class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 dark:bg-zinc-800 text-indigo-700 dark:text-sky-400 border border-indigo-200/80 dark:border-zinc-700 flex-shrink-0">
+                0 Titik
+              </span>
+            </div>
+            <p class="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 truncate">Data tersimpan otomatis • Ekspor ke CSV sebagai bukti log</p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onclick="closeHistoryModal()"
+          aria-label="Tutup riwayat lokasi"
+          class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-400 hover:text-zinc-100 border border-transparent dark:border-zinc-800 flex items-center justify-center transition flex-shrink-0 touch-manipulation"
+        >
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Daftar Riwayat Lokasi (Scrollable & Mobile Friendly) -->
+      <div class="overflow-y-auto divide-y divide-slate-100 dark:divide-zinc-800/80">
+        <div id="history-list-container" class="divide-y divide-slate-100 dark:divide-zinc-800/80">
+          <!-- Item riwayat dirender via JS -->
+        </div>
+      </div>
+
+      <!-- Footer Modal: Menu Ekspor CSV & Hapus Log -->
+      <div class="px-5 py-3 bg-slate-50 dark:bg-[#09090B] border-t border-slate-100 dark:border-zinc-800/90 flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onclick="exportHistoryCSV()"
+            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-2xs transition active:scale-95 touch-manipulation"
+          >
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            Ekspor CSV
+          </button>
+          <button
+            type="button"
+            onclick="clearHistoryLogs()"
+            title="Hapus semua data riwayat tersimpan"
+            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-zinc-900 hover:bg-red-50 dark:hover:bg-red-500/10 text-slate-600 dark:text-zinc-300 hover:text-red-600 dark:hover:text-red-400 border border-slate-200 dark:border-zinc-800 transition active:scale-95 touch-manipulation"
+          >
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            Hapus
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onclick="closeHistoryModal()"
+          class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 transition touch-manipulation ml-auto"
+        >
+          Tutup
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 6. POP-UP CARD PENGATURAN TEMA GELAP & TERANG                         -->
+  <!-- ===================================================================== -->
+  <div
+    id="theme-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="theme-modal-title"
+    class="hidden fixed inset-0 z-[1250] flex items-end sm:items-center justify-center p-0 sm:p-4"
+  >
+    <!-- Backdrop -->
+    <div
+      onclick="closeThemeModal()"
+      class="fixed inset-0 bg-slate-900/50 dark:bg-black/80 backdrop-blur-xs transition-opacity"
+    ></div>
+
+    <!-- Konten Pop-up Card Tema -->
+    <div class="relative z-10 w-full sm:max-w-lg bg-white dark:bg-[#111113] rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-zinc-800 shadow-2xl overflow-hidden transition-colors">
+      <!-- Handle bar visual khusus mobile -->
+      <div class="sm:hidden flex justify-center pt-2.5 pb-1">
+        <div class="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-zinc-700"></div>
+      </div>
+
+      <!-- Header Pop-up Card -->
+      <div class="px-5 py-4 border-b border-slate-100 dark:border-zinc-800/90 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-sky-500/10 text-indigo-600 dark:text-sky-400 border border-transparent dark:border-sky-500/20 flex items-center justify-center flex-shrink-0">
+            <i data-lucide="sun-moon" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h2 id="theme-modal-title" class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-zinc-50">
+              Tampilan Tema
+            </h2>
+            <p class="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">Sesuaikan kontras dashboard dan peta navigasi</p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onclick="closeThemeModal()"
+          aria-label="Tutup pengaturan tema"
+          class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-400 border border-transparent dark:border-zinc-800 flex items-center justify-center transition flex-shrink-0 touch-manipulation"
+        >
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Pilihan Card Tema Terang & Tema Gelap -->
+      <div class="p-5 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <!-- Card Pilihan 1: Tema Terang -->
+        <button
+          type="button"
+          id="theme-option-light"
+          onclick="setTheme('light')"
+          class="group text-left rounded-2xl border-2 p-3.5 transition-all focus:outline-none touch-manipulation"
+        >
+          <!-- Mini Pratinjau UI Terang -->
+          <div class="w-full h-24 rounded-xl bg-[#F8FAFC] border border-slate-200 p-2.5 flex flex-col justify-between overflow-hidden mb-3">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-1.5">
+                <span class="w-3 h-3 rounded-md bg-indigo-600 inline-block"></span>
+                <span class="w-12 h-2 rounded-full bg-slate-800 inline-block"></span>
+              </div>
+              <span class="w-6 h-2 rounded-full bg-emerald-400 inline-block"></span>
+            </div>
+            <div class="w-full h-11 rounded-lg bg-white border border-slate-200/90 p-2 flex items-center justify-between shadow-2xs">
+              <div class="space-y-1">
+                <div class="w-16 h-1.5 rounded-full bg-slate-300"></div>
+                <div class="w-10 h-1.5 rounded-full bg-blue-500"></div>
+              </div>
+              <div class="w-4 h-4 rounded-full bg-blue-100 border border-blue-500"></div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <i data-lucide="sun" class="w-4 h-4 text-amber-500"></i>
+              <span class="text-xs font-extrabold text-slate-900 dark:text-zinc-100">Daylight Clean</span>
+            </div>
+            <span id="theme-check-light" class="w-5 h-5 rounded-full flex items-center justify-center text-white bg-indigo-600">
+              <i data-lucide="check" class="w-3 h-3"></i>
+            </span>
+          </div>
+          <p class="text-[11px] text-slate-500 dark:text-zinc-400 mt-1.5 leading-relaxed">
+            Latar cerah dengan peta jalan standar untuk penggunaan siang hari.
+          </p>
+        </button>
+
+        <!-- Card Pilihan 2: Tema Gelap (Obsidian HUD) -->
+        <button
+          type="button"
+          id="theme-option-dark"
+          onclick="setTheme('dark')"
+          class="group text-left rounded-2xl border-2 p-3.5 transition-all focus:outline-none touch-manipulation"
+        >
+          <!-- Mini Pratinjau UI Gelap Obsidian -->
+          <div class="w-full h-24 rounded-xl bg-[#09090B] border border-zinc-800 p-2.5 flex flex-col justify-between overflow-hidden mb-3">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-1.5">
+                <span class="w-3 h-3 rounded-md bg-zinc-800 border border-zinc-700 inline-block"></span>
+                <span class="w-12 h-2 rounded-full bg-zinc-200 inline-block"></span>
+              </div>
+              <span class="w-6 h-2 rounded-full bg-emerald-400/80 inline-block"></span>
+            </div>
+            <div class="w-full h-11 rounded-lg bg-[#141417] border border-zinc-800/90 p-2 flex items-center justify-between relative overflow-hidden">
+              <div class="space-y-1">
+                <div class="w-16 h-1.5 rounded-full bg-zinc-700"></div>
+                <div class="w-10 h-1.5 rounded-full bg-sky-400"></div>
+              </div>
+              <div class="w-4 h-4 rounded-full bg-sky-400/20 border border-sky-400 shadow-[0_0_10px_rgba(56,189,248,0.6)]"></div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <i data-lucide="moon" class="w-4 h-4 text-sky-400"></i>
+              <span class="text-xs font-extrabold text-slate-900 dark:text-zinc-100">Obsidian HUD</span>
+            </div>
+            <span id="theme-check-dark" class="hidden w-5 h-5 rounded-full flex items-center justify-center text-zinc-950 bg-sky-400">
+              <i data-lucide="check" class="w-3 h-3"></i>
+            </span>
+          </div>
+          <p class="text-[11px] text-slate-500 dark:text-zinc-400 mt-1.5 leading-relaxed">
+            Karbon pekat dengan peta navigasi gelap dan aksen telemetri tajam.
+          </p>
+        </button>
+      </div>
+
+      <!-- Footer Pop-up Card -->
+      <div class="px-5 py-3 bg-slate-50 dark:bg-[#09090B] border-t border-slate-100 dark:border-zinc-800/90 flex items-center justify-between gap-3">
+        <span id="active-theme-caption" class="text-[11px] font-mono text-slate-500 dark:text-zinc-400">Aktif: Daylight Clean</span>
+        <button
+          type="button"
+          onclick="closeThemeModal()"
+          class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 transition touch-manipulation"
+        >
+          Selesai
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- JAVASCRIPT LOGIC (TERINTEGRASI MQTT WEBSOCKET REAL-TIME + CSV EXPORT) -->
+  <!-- ===================================================================== -->
+  <script>
+    // Konfigurasi Broker & Topik MQTT (sesuai dengan kode ESP32)
+    const MQTT_BROKER_URL   = "wss://broker.emqx.io:8084/mqtt";
+    const MQTT_TOPIC        = "tongkatpintar/device01/telemetry";
+    const HISTORY_STORE_KEY = "smartcane_history_v1";
+    const PHONE_STORE_KEY   = "smartcane_guardian_phone_v1";
+    const MAX_STORED_LOGS   = 1000;
+
+    function getSavedTheme() {
+      try {
+        const saved = localStorage.getItem("smartcane_theme");
+        if (saved === "dark" || saved === "light") return saved;
+      } catch (e) {}
+      return "light";
+    }
+
+    function getSavedHistory() {
+      try {
+        const raw = localStorage.getItem(HISTORY_STORE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) return parsed;
+        }
+      } catch (e) {}
+      return [];
+    }
+
+    function saveHistoryToStorage(list) {
+      try {
+        localStorage.setItem(HISTORY_STORE_KEY, JSON.stringify(list));
+      } catch (e) {}
+    }
+
+    function getSavedGuardianPhone() {
+      try {
+        const saved = localStorage.getItem(PHONE_STORE_KEY);
+        if (saved) return saved;
+      } catch (e) {}
+      return "0812-3456-7890";
+    }
+
+    const initialHistory = getSavedHistory();
+    const latestValidPoint = initialHistory.find((h) => h.gpsValid !== false);
+
+    let state = {
+      lat: latestValidPoint ? latestValidPoint.lat : -2.548926,
+      lng: latestValidPoint ? latestValidPoint.lng : 118.014863,
+      area: latestValidPoint ? latestValidPoint.area : "Menunggu data GPS dari hardware...",
+      distance: initialHistory.length > 0 ? initialHistory[0].distance : 0,
+      sosActive: false,
+      guardianPhone: getSavedGuardianPhone(),
+      lastUpdated: initialHistory.length > 0 ? (initialHistory[0].fullTimestamp || initialHistory[0].time) : "Menunggu pembaruan perangkat...",
+      selectedHistoryId: initialHistory.length > 0 ? initialHistory[0].id : null,
+      mapLayerType: "street",
+      theme: getSavedTheme(),
+      history: initialHistory,
+      smsLogs: []
+    };
+
+    let map = null;
+    let currentTileLayer = null;
+    let caneMarker = null;
+    let routeTrackDots = null;
+    let waypointLayerGroup = null;
+    let mqttClient = null;
+
+    // -----------------------------------------------------------------------
+    // 1. PENGATURAN TEMA GELAP & TERANG (POP-UP CARD + SINKRONISASI PETA)
+    // -----------------------------------------------------------------------
+    function applyThemeClass(themeName) {
+      const isDark = themeName === "dark";
+      document.documentElement.classList.toggle("dark", isDark);
+    }
+
+    applyThemeClass(state.theme);
+
+    function openThemeModal() {
+      const modal = document.getElementById("theme-modal");
+      if (!modal) return;
+      updateThemeModalUI();
+      modal.classList.remove("hidden");
+      document.body.style.overflow = "hidden";
+      refreshIcons();
+    }
+
+    function closeThemeModal() {
+      const modal = document.getElementById("theme-modal");
+      if (!modal) return;
+      modal.classList.add("hidden");
+      document.body.style.overflow = "";
+    }
+
+    function setTheme(themeName) {
+      if (themeName !== "light" && themeName !== "dark") return;
+      state.theme = themeName;
+      applyThemeClass(themeName);
+
+      try {
+        localStorage.setItem("smartcane_theme", themeName);
+      } catch (e) {}
+
+      updateThemeModalUI();
+
+      if (map) {
+        if (currentTileLayer) {
+          map.removeLayer(currentTileLayer);
+        }
+        currentTileLayer = createTileLayer(state.mapLayerType);
+        currentTileLayer.addTo(map);
+
+        if (routeTrackDots) {
+          routeTrackDots.setStyle({
+            color: themeName === "dark" ? "#38BDF8" : "#1A73E8"
+          });
+        }
+        if (caneMarker) {
+          caneMarker.setIcon(buildMarkerIcon(state.sosActive));
+          caneMarker.setPopupContent(buildPopupContent(getLatestPoint()));
+        }
+        renderWaypointMarkers();
+      }
+
+      showToast(
+        themeName === "dark"
+          ? "Tampilan diubah ke Obsidian HUD (Gelap)."
+          : "Tampilan diubah ke Daylight Clean (Terang)."
+      );
+    }
+
+    function updateThemeModalUI() {
+      const isDark = state.theme === "dark";
+      const lightCard = document.getElementById("theme-option-light");
+      const darkCard = document.getElementById("theme-option-dark");
+      const checkLight = document.getElementById("theme-check-light");
+      const checkDark = document.getElementById("theme-check-dark");
+      const caption = document.getElementById("active-theme-caption");
+      const headerIcon = document.getElementById("header-theme-icon");
+      const headerLabel = document.getElementById("header-theme-label");
+
+      if (lightCard && darkCard) {
+        if (isDark) {
+          lightCard.className =
+            "group text-left rounded-2xl border-2 border-slate-200 dark:border-zinc-800 hover:border-slate-300 dark:hover:border-zinc-700 bg-white dark:bg-zinc-900/40 p-3.5 transition-all focus:outline-none touch-manipulation";
+          darkCard.className =
+            "group text-left rounded-2xl border-2 border-sky-400 bg-sky-500/5 p-3.5 transition-all focus:outline-none touch-manipulation shadow-[0_0_24px_rgba(56,189,248,0.12)]";
+          checkLight.classList.add("hidden");
+          checkDark.classList.remove("hidden");
+        } else {
+          lightCard.className =
+            "group text-left rounded-2xl border-2 border-indigo-600 bg-indigo-50/50 p-3.5 transition-all focus:outline-none touch-manipulation";
+          darkCard.className =
+            "group text-left rounded-2xl border-2 border-slate-200 dark:border-zinc-800 hover:border-slate-300 bg-white dark:bg-zinc-900/40 p-3.5 transition-all focus:outline-none touch-manipulation";
+          checkLight.classList.remove("hidden");
+          checkDark.classList.add("hidden");
+        }
+      }
+
+      if (caption) {
+        caption.textContent = isDark ? "Aktif: Obsidian HUD" : "Aktif: Daylight Clean";
+      }
+      if (headerIcon) {
+        headerIcon.setAttribute("data-lucide", isDark ? "moon" : "sun");
+      }
+      if (headerLabel) {
+        headerLabel.textContent = isDark ? "Gelap" : "Terang";
+      }
+
+      refreshIcons();
+    }
+
+    // -----------------------------------------------------------------------
+    // 2. LEAFLET 1.9.4 FALLBACK & INISIALISASI PETA ADAPTIF TEMA
+    // -----------------------------------------------------------------------
+    function ensureLeafletLoaded(callback) {
+      if (window.L) {
+        callback();
+        return;
+      }
+
+      const fallbackCss = document.createElement("link");
+      fallbackCss.rel = "stylesheet";
+      fallbackCss.href = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css";
+      document.head.appendChild(fallbackCss);
+
+      const fallbackScript = document.createElement("script");
+      fallbackScript.src = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js";
+      fallbackScript.onload = () => callback();
+      fallbackScript.onerror = () => showToast("Gagal memuat library peta.");
+      document.head.appendChild(fallbackScript);
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      updateThemeModalUI();
+      refreshIcons();
+      renderUI();
+      ensureLeafletLoaded(() => {
+        initMap();
+      });
+      initMQTT();
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        closeHistoryModal();
+        closeThemeModal();
+      }
+    });
+
+    function refreshIcons() {
+      if (window.lucide) {
+        window.lucide.createIcons();
+      }
+    }
+
+    function formatDistanceText(dist) {
+      if (typeof dist !== "number" || Number.isNaN(dist) || dist < 0) {
+        return "Aman";
+      }
+      return `${dist} cm`;
+    }
+
+    function getValidGpsHistory() {
+      return state.history.filter((p) => p.gpsValid !== false && !(p.lat === 0 && p.lng === 0));
+    }
+
+    function getLatestPoint() {
+      const validPoints = getValidGpsHistory();
+      if (validPoints.length > 0) return validPoints[0];
+      return {
+        time: "-",
+        lat: state.lat,
+        lng: state.lng,
+        area: state.area,
+        distance: state.distance,
+        status: state.sosActive ? "SOS" : "Normal"
+      };
+    }
+
+    function createTileLayer(type) {
+      const isDark = state.theme === "dark";
+
+      if (type === "satellite") {
+        const satLayer = L.tileLayer("https://mt1.google.com/vt/lyrs=y&hl=id&x={x}&y={y}&z={z}", {
+          maxZoom: 20,
+          attribution: "Data Peta &copy; Google"
+        });
+        let switchedSat = false;
+        satLayer.on("tileerror", () => {
+          if (!switchedSat) {
+            switchedSat = true;
+            satLayer.setUrl("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}");
+          }
+        });
+        return satLayer;
+      }
+
+      const streetLayer = L.tileLayer("https://mt1.google.com/vt/lyrs=m&hl=id&x={x}&y={y}&z={z}", {
+        maxZoom: 20,
+        className: isDark ? "dark-street-tiles" : "",
+        attribution: "Data Peta &copy; Google"
+      });
+      let switchedStreet = false;
+      streetLayer.on("tileerror", () => {
+        if (!switchedStreet) {
+          switchedStreet = true;
+          streetLayer.setUrl("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}");
+        }
+      });
+      return streetLayer;
+    }
+
+    function initMap() {
+      const mapEl = document.getElementById("map");
+      if (!mapEl || !window.L) return;
+
+      const validPoints = getValidGpsHistory();
+      const initialZoom = validPoints.length > 0 ? 16 : 5;
+
+      map = L.map("map", {
+        center: [state.lat, state.lng],
+        zoom: initialZoom,
+        zoomControl: false,
+        attributionControl: false
+      });
+
+      currentTileLayer = createTileLayer(state.mapLayerType);
+      currentTileLayer.addTo(map);
+
+      const coords = [...validPoints].reverse().map((p) => [p.lat, p.lng]);
+      routeTrackDots = L.polyline(coords, {
+        color: state.theme === "dark" ? "#38BDF8" : "#1A73E8",
+        weight: 5,
+        opacity: 0.92,
+        dashArray: "1, 11",
+        lineCap: "round",
+        lineJoin: "round"
+      }).addTo(map);
+
+      waypointLayerGroup = L.layerGroup().addTo(map);
+      renderWaypointMarkers();
+
+      caneMarker = L.marker([state.lat, state.lng], {
+        icon: buildMarkerIcon(state.sosActive),
+        zIndexOffset: 500
+      }).addTo(map);
+
+      caneMarker.bindPopup(buildPopupContent(getLatestPoint()), {
+        offset: [0, -34]
+      });
+
+      if (window.ResizeObserver) {
+        const ro = new ResizeObserver(() => {
+          if (map) map.invalidateSize();
+        });
+        ro.observe(mapEl);
+      }
+
+      setTimeout(() => {
+        if (map) map.invalidateSize();
+      }, 250);
+    }
+
+    function toggleMapLayer() {
+      const nextType = state.mapLayerType === "street" ? "satellite" : "street";
+      setMapLayer(nextType);
+    }
+
+    function setMapLayer(type) {
+      if (!map || state.mapLayerType === type) return;
+      state.mapLayerType = type;
+
+      if (currentTileLayer) {
+        map.removeLayer(currentTileLayer);
+      }
+      currentTileLayer = createTileLayer(type);
+      currentTileLayer.addTo(map);
+
+      const thumbSat = document.getElementById("thumb-bg-satellite");
+      const thumbStreet = document.getElementById("thumb-bg-street");
+      const thumbLabel = document.getElementById("layer-thumb-label");
+
+      if (type === "street") {
+        thumbSat.classList.remove("hidden");
+        thumbStreet.classList.add("hidden");
+        thumbLabel.textContent = "Satelit";
+      } else {
+        thumbSat.classList.add("hidden");
+        thumbStreet.classList.remove("hidden");
+        thumbLabel.textContent = "Peta";
+      }
+    }
+
+    function zoomInMap() {
+      if (map) map.zoomIn();
+    }
+
+    function zoomOutMap() {
+      if (map) map.zoomOut();
+    }
+
+    function renderWaypointMarkers() {
+      if (!waypointLayerGroup || !window.L) return;
+      waypointLayerGroup.clearLayers();
+
+      const isDark = state.theme === "dark";
+      const chronological = [...getValidGpsHistory()].reverse();
+      chronological.forEach((pt, idx) => {
+        const isStart = idx === 0;
+        const isLatest = idx === chronological.length - 1;
+        if (isLatest) return;
+
+        const strokeColor =
+          pt.status === "SOS"
+            ? "#EF4444"
+            : pt.status === "Halangan"
+            ? "#F59E0B"
+            : isDark
+            ? "#38BDF8"
+            : "#1967D2";
+
+        const circle = L.circleMarker([pt.lat, pt.lng], {
+          radius: isStart ? 6 : 4.5,
+          fillColor: isDark ? "#09090B" : "#FFFFFF",
+          color: strokeColor,
+          weight: 2.5,
+          opacity: 1,
+          fillOpacity: 1
+        });
+
+        circle.bindPopup(buildPopupContent(pt, isStart ? "Titik Awal" : null));
+        circle.addTo(waypointLayerGroup);
+      });
+    }
+
+    function buildMarkerIcon(isSOS) {
+      const isDark = state.theme === "dark";
+      const pinColor = isSOS ? "#EF4444" : isDark ? "#0EA5E9" : "#1A73E8";
+      const innerDotColor = isSOS ? "#7F1D1D" : isDark ? "#09090B" : "#FFFFFF";
+      const pulseClass = isSOS ? "marker-pulse sos" : "marker-pulse";
+
+      return L.divIcon({
+        className: "smartcane-gmaps-pin",
+        html: `
+          <div style="position:relative;width:36px;height:44px;">
+            <div class="${pulseClass}"></div>
+            <svg width="36" height="44" viewBox="0 0 36 44" fill="none" xmlns="http://www.w3.org/2000/svg" style="position:relative;filter:drop-shadow(0 4px 10px rgba(0,0,0,0.5));">
+              <path d="M18 1C9.163 1 2 8.163 2 17C2 28.25 18 42.5 18 42.5C18 42.5 34 28.25 34 17C34 8.163 26.837 1 18 1Z" fill="${pinColor}" stroke="#FFFFFF" stroke-width="2.2"/>
+              <circle cx="18" cy="17" r="5.5" fill="${innerDotColor}"/>
+            </svg>
+          </div>
+        `,
+        iconSize: [36, 44],
+        iconAnchor: [18, 42],
+        popupAnchor: [0, -38]
+      });
+    }
+
+    function buildPopupContent(item, prefix = null) {
+      const isDark = state.theme === "dark";
+      let badgeBg = isDark ? "rgba(56, 189, 248, 0.14)" : "#E8F0FE";
+      let badgeText = isDark ? "#38BDF8" : "#1A73E8";
+      if (item.status === "SOS") {
+        badgeBg = isDark ? "rgba(239, 68, 68, 0.18)" : "#FCE8E6";
+        badgeText = isDark ? "#F87171" : "#C5221F";
+      } else if (item.status === "Halangan") {
+        badgeBg = isDark ? "rgba(245, 158, 11, 0.18)" : "#FEF7E0";
+        badgeText = isDark ? "#FBBF24" : "#B06000";
+      }
+
+      const headerTitle = prefix ? `${prefix}` : (item.device || "SMARTCANE-01");
+      const subTextColor = isDark ? "#A1A1AA" : "#5F6368";
+      const titleColor = isDark ? "#FAFAFA" : "#202124";
+      const coordColor = isDark ? "#38BDF8" : "#1A73E8";
+      const borderColor = isDark ? "#27272A" : "#F1F3F4";
+
+      return `
+        <div style="min-width:220px;font-family:'Inter',sans-serif;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
+            <span style="font-size:11px;font-weight:700;color:${subTextColor};letter-spacing:0.02em;">
+              ${headerTitle}
+            </span>
+            <span style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:9999px;background:${badgeBg};color:${badgeText};">
+              ${item.status}
+            </span>
+          </div>
+          <div style="font-size:13px;font-weight:700;color:${titleColor};line-height:1.35;">
+            ${item.area}
+          </div>
+          <div style="font-family:'JetBrains Mono',monospace;font-size:11px;color:${coordColor};margin-top:5px;">
+            ${item.lat.toFixed(6)}, ${item.lng.toFixed(6)}
+          </div>
+          <div style="display:flex;justify-content:space-between;gap:10px;font-size:11px;color:${subTextColor};margin-top:8px;padding-top:6px;border-top:1px solid ${borderColor};">
+            <span>Waktu: <strong style="color:${titleColor};">${item.time}</strong></span>
+            <span>Jarak: <strong style="color:${titleColor};">${formatDistanceText(item.distance)}</strong></span>
+          </div>
+        </div>
+      `;
+    }
+
+    function updateMap(openPopup = false) {
+      if (!map || !caneMarker || !routeTrackDots) return;
+
+      caneMarker.setLatLng([state.lat, state.lng]);
+      caneMarker.setIcon(buildMarkerIcon(state.sosActive));
+      caneMarker.setPopupContent(buildPopupContent(getLatestPoint()));
+
+      const coords = [...getValidGpsHistory()].reverse().map((p) => [p.lat, p.lng]);
+      routeTrackDots.setLatLngs(coords);
+      routeTrackDots.setStyle({
+        color: state.theme === "dark" ? "#38BDF8" : "#1A73E8"
+      });
+      renderWaypointMarkers();
+
+      map.flyTo([state.lat, state.lng], 16, { duration: 0.9 });
+      map.invalidateSize();
+
+      if (openPopup) {
+        caneMarker.openPopup();
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 3. KONEKSI MQTT WEBSOCKET & PENERIMA DATA TELEMETRI ESP32
+    // -----------------------------------------------------------------------
+    function updateConnectionBadge(status) {
+      const badge = document.getElementById("connection-badge");
+      if (!badge) return;
+
+      if (status === "online") {
+        badge.className = "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs font-semibold bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/25";
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-pulse"></span> Online`;
+      } else if (status === "connecting") {
+        badge.className = "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs font-semibold bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-500/25";
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-500 dark:bg-amber-400 animate-pulse"></span> Menghubungkan...`;
+      } else {
+        badge.className = "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs font-semibold bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-500/25";
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-red-500 dark:bg-red-400"></span> Terputus`;
+      }
+    }
+
+    function initMQTT() {
+      if (!window.mqtt) {
+        updateConnectionBadge("offline");
+        showToast("Library MQTT gagal dimuat.");
+        return;
+      }
+
+      updateConnectionBadge("connecting");
+      const clientId = "WebDashboard-SMARTCANE-" + Math.random().toString(16).substring(2, 8);
+
+      mqttClient = mqtt.connect(MQTT_BROKER_URL, {
+        clientId: clientId,
+        clean: true,
+        connectTimeout: 10000,
+        reconnectPeriod: 3000
+      });
+
+      mqttClient.on("connect", () => {
+        updateConnectionBadge("online");
+        mqttClient.subscribe(MQTT_TOPIC, (err) => {
+          if (!err) {
+            showToast("Terhubung ke server MQTT tongkat pintar.");
+          }
+        });
+      });
+
+      mqttClient.on("reconnect", () => {
+        updateConnectionBadge("connecting");
+      });
+
+      mqttClient.on("offline", () => {
+        updateConnectionBadge("offline");
+      });
+
+      mqttClient.on("error", () => {
+        updateConnectionBadge("offline");
+      });
+
+      mqttClient.on("message", (topic, message) => {
+        if (topic !== MQTT_TOPIC) return;
+        try {
+          const data = JSON.parse(message.toString());
+          updateFromHardware(data);
+        } catch (e) {
+          console.error("Format JSON MQTT tidak valid:", e);
+        }
+      });
+    }
+
+    function updateFromHardware(payload = {}) {
+      const lat = parseFloat(payload.lat);
+      const lng = parseFloat(payload.lng);
+      const distance = typeof payload.distance === "number" ? Math.round(payload.distance) : state.distance;
+      const isSOS = Boolean(payload.sos);
+      const sourceTag = payload.source === "littlefs" ? "littlefs" : "live";
+      const deviceId = payload.device || "SMARTCANE-01";
+      const shortTime = payload.time || getShortTime();
+      const fullTs = getFullTimestamp();
+
+      const hasValidGPS =
+        payload.gps_valid !== false &&
+        !Number.isNaN(lat) &&
+        !Number.isNaN(lng) &&
+        !(lat === 0 && lng === 0);
+
+      state.distance = distance;
+      state.lastUpdated = fullTs;
+
+      let statusLabel = "Normal";
+      if (isSOS) {
+        statusLabel = "SOS";
+      } else if (distance >= 0 && distance <= 150) {
+        statusLabel = "Halangan";
+      }
+
+      // Jika GPS belum lock satelit, tahan posisi peta agar tidak lompat ke 0,0,
+      // namun tetap catat ke riwayat lokal agar bisa diekspor ke CSV sebagai bukti log.
+      if (!hasValidGPS) {
+        const fallbackArea = "GPS belum terkunci (dalam ruangan / mencari satelit)";
+        if (getValidGpsHistory().length === 0) {
+          state.area = "Mencari sinyal satelit GPS NEO-6M...";
+        }
+
+        if (isSOS) {
+          state.sosActive = true;
+          state.smsLogs.unshift({
+            time: shortTime,
+            status: "Terkirim",
+            text: `[DARURAT SOS] Tombol darurat ditekan pada tongkat (GPS belum terkunci).`
+          });
+          if (state.smsLogs.length > 4) state.smsLogs.pop();
+          showToast("DARURAT SOS! Tombol darurat tongkat ditekan!");
+        }
+
+        pushHistory({
+          time: shortTime,
+          fullTimestamp: fullTs,
+          device: deviceId,
+          gpsValid: false,
+          lat: 0,
+          lng: 0,
+          area: fallbackArea,
+          distance: state.distance,
+          status: statusLabel,
+          source: sourceTag
+        });
+
+        renderUI();
+        return;
+      }
+
+      state.lat = lat;
+      state.lng = lng;
+      state.area = payload.area || `Lokasi GPS (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
+
+      if (isSOS) {
+        state.sosActive = true;
+        state.smsLogs.unshift({
+          time: shortTime,
+          status: "Terkirim",
+          text: `[DARURAT SOS] Bantuan dibutuhkan di ${state.area}. Lokasi: https://maps.google.com/?q=${lat.toFixed(6)},${lng.toFixed(6)}`
+        });
+        if (state.smsLogs.length > 4) state.smsLogs.pop();
+        showToast(`DARURAT SOS diterima dari tongkat (${lat.toFixed(6)}, ${lng.toFixed(6)})`);
+      }
+
+      pushHistory({
+        time: shortTime,
+        fullTimestamp: fullTs,
+        device: deviceId,
+        gpsValid: true,
+        lat: state.lat,
+        lng: state.lng,
+        area: state.area,
+        distance: state.distance,
+        status: statusLabel,
+        source: sourceTag
+      });
+
+      renderUI();
+      updateMap(isSOS);
+    }
+
+    function dismissSOS() {
+      state.sosActive = false;
+      renderUI();
+      updateMap(false);
+    }
+
+    function pushHistory(record) {
+      const nextId = state.history.length > 0 ? Math.max(...state.history.map((h) => h.id)) + 1 : 1;
+      state.history.unshift({ id: nextId, ...record });
+      if (record.gpsValid !== false) {
+        state.selectedHistoryId = nextId;
+      }
+      if (state.history.length > MAX_STORED_LOGS) {
+        state.history = state.history.slice(0, MAX_STORED_LOGS);
+      }
+      saveHistoryToStorage(state.history);
+    }
+
+    // -----------------------------------------------------------------------
+    // 4. EKSPOR CSV & HAPUS RIWAYAT PENYIMPANAN DATA
+    // -----------------------------------------------------------------------
+    function exportHistoryCSV() {
+      const records = state.history;
+
+      if (records.length === 0) {
+        showToast("Belum ada data riwayat lokasi yang tersimpan.");
+        return;
+      }
+
+      const headers = [
+        "No",
+        "Waktu",
+        "ID Perangkat",
+        "Status GPS",
+        "Latitude",
+        "Longitude",
+        "Tautan Google Maps",
+        "Jarak Halangan",
+        "Status",
+        "Sumber Data"
+      ];
+
+      // Urutkan dari data terlama ke terbaru pada file laporan CSV
+      const chronological = [...records].reverse();
+
+      const rows = chronological.map((item, index) => {
+        const isValid = item.gpsValid !== false && !(item.lat === 0 && item.lng === 0);
+        const mapsUrl = isValid
+          ? `https://maps.google.com/?q=${item.lat.toFixed(6)},${item.lng.toFixed(6)}`
+          : "Belum Lock";
+        const sourceLabel = item.source === "littlefs" ? "LittleFS Offline Sync" : "Live MQTT";
+        const timeValue = item.fullTimestamp || item.time || "-";
+
+        return [
+          index + 1,
+          `"${String(timeValue).replace(/"/g, '""')}"`,
+          `"${String(item.device || "SMARTCANE-01").replace(/"/g, '""')}"`,
+          isValid ? "Valid" : "Belum Lock",
+          isValid ? item.lat.toFixed(6) : "0.000000",
+          isValid ? item.lng.toFixed(6) : "0.000000",
+          `"${mapsUrl}"`,
+          `"${formatDistanceText(item.distance)}"`,
+          `"${item.status || "Normal"}"`,
+          `"${sourceLabel}"`
+        ].join(",");
+      });
+
+      // Tambahkan UTF-8 BOM (\uFEFF) agar kolom terbaca rapi di Excel
+      const csvContent = "\uFEFF" + [headers.join(","), ...rows].join("\n");
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+
+      const dateTag = new Date().toISOString().slice(0, 10);
+      const filename = `Riwayat_Tongkat_Pintar_${dateTag}.csv`;
+
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      showToast(`Berhasil mengekspor ${records.length} data ke ${filename}`);
+    }
+
+    function clearHistoryLogs() {
+      if (state.history.length === 0) {
+        showToast("Riwayat data sudah kosong.");
+        return;
+      }
+      if (!confirm("Hapus seluruh riwayat data tersimpan di browser ini?")) return;
+
+      state.history = [];
+      state.selectedHistoryId = null;
+      saveHistoryToStorage([]);
+
+      if (routeTrackDots) routeTrackDots.setLatLngs([]);
+      if (waypointLayerGroup) waypointLayerGroup.clearLayers();
+
+      renderUI();
+      showToast("Seluruh riwayat data berhasil dihapus.");
+    }
+
+    // -----------------------------------------------------------------------
+    // 5. POP-UP RIWAYAT LOKASI, INTERAKSI PETA & NOMOR PENDAMPING
+    // -----------------------------------------------------------------------
+    function openHistoryModal() {
+      const modal = document.getElementById("history-modal");
+      if (!modal) return;
+      renderUI();
+      modal.classList.remove("hidden");
+      document.body.style.overflow = "hidden";
+      refreshIcons();
+    }
+
+    function closeHistoryModal() {
+      const modal = document.getElementById("history-modal");
+      if (!modal) return;
+      modal.classList.add("hidden");
+      document.body.style.overflow = "";
+    }
+
+    function centerMap() {
+      if (!map) return;
+      const validPoints = getValidGpsHistory();
+      state.selectedHistoryId = validPoints[0]?.id ?? null;
+      renderUI();
+      const targetZoom = validPoints.length > 0 ? 16 : 5;
+      map.flyTo([state.lat, state.lng], targetZoom, { duration: 0.9 });
+      if (caneMarker) caneMarker.openPopup();
+    }
+
+    function focusHistoryPoint(id) {
+      const point = state.history.find((item) => item.id === id);
+      if (!point || !map || point.gpsValid === false) return;
+
+      state.selectedHistoryId = id;
+      closeHistoryModal();
+      renderUI();
+
+      const mapContainer = document.getElementById("map");
+      if (mapContainer) {
+        mapContainer.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      map.flyTo([point.lat, point.lng], 17, { duration: 0.9 });
+
+      setTimeout(() => {
+        if (!map) return;
+        L.popup()
+          .setLatLng([point.lat, point.lng])
+          .setContent(buildPopupContent(point))
+          .openOn(map);
+      }, 320);
+    }
+
+    function copyCoordinates() {
+      const coordText = `${state.lat.toFixed(6)}, ${state.lng.toFixed(6)}`;
+      const temp = document.createElement("textarea");
+      temp.value = coordText;
+      temp.style.position = "fixed";
+      temp.style.opacity = "0";
+      document.body.appendChild(temp);
+      temp.select();
+      document.execCommand("copy");
+      document.body.removeChild(temp);
+
+      showToast(`Koordinat ${coordText} tersalin.`);
+    }
+
+    function togglePhoneEditor(forceState = null) {
+      const box = document.getElementById("phone-editor-box");
+      const input = document.getElementById("guardian-phone-input");
+      const shouldShow = forceState !== null ? forceState : box.classList.contains("hidden");
+
+      if (shouldShow) {
+        input.value = state.guardianPhone;
+        box.classList.remove("hidden");
+        input.focus();
+      } else {
+        box.classList.add("hidden");
+      }
+    }
+
+    function saveGuardianPhone() {
+      const input = document.getElementById("guardian-phone-input");
+      const cleaned = input.value.trim();
+      if (!cleaned) {
+        showToast("Nomor pendamping tidak boleh kosong.");
+        return;
+      }
+      state.guardianPhone = cleaned;
+      try {
+        localStorage.setItem(PHONE_STORE_KEY, cleaned);
+      } catch (e) {}
+      document.getElementById("guardian-phone-display").textContent = state.guardianPhone;
+      togglePhoneEditor(false);
+      showToast(`Nomor pendamping diperbarui ke ${state.guardianPhone}.`);
+    }
+
+    // -----------------------------------------------------------------------
+    // 6. RENDER UI
+    // -----------------------------------------------------------------------
+    function renderUI() {
+      const coordString = `${state.lat.toFixed(6)}, ${state.lng.toFixed(6)}`;
+
+      const sosBanner = document.getElementById("sos-banner");
+      const sosBannerText = document.getElementById("sos-banner-text");
+      const sosSection = document.getElementById("sos-notification-section");
+
+      if (state.sosActive) {
+        sosBannerText.textContent = `DARURAT SOS — Tombol darurat tongkat ditekan! Koordinat: ${coordString}`;
+        sosBanner.classList.remove("hidden");
+        sosSection.classList.remove("hidden");
+      } else {
+        sosBanner.classList.add("hidden");
+        sosSection.classList.add("hidden");
+      }
+
+      document.getElementById("map-area-label").textContent = state.area;
+      document.getElementById("map-coord-pill").innerHTML = `
+        <span class="w-1.5 h-1.5 rounded-full ${state.sosActive ? 'bg-red-500' : 'bg-[#1A73E8] dark:bg-sky-400'}"></span>
+        ${coordString}
+      `;
+
+      document.getElementById("history-mini-badge").textContent = `${state.history.length}`;
+      document.getElementById("history-count-badge").textContent = `${state.history.length} Titik`;
+
+      document.getElementById("last-updated-text").textContent =
+        state.lastUpdated !== "Menunggu pembaruan perangkat..." ? `Diperbarui: ${state.lastUpdated}` : state.lastUpdated;
+      document.getElementById("guardian-phone-display").textContent = state.guardianPhone;
+
+      const smsContainer = document.getElementById("sms-list");
+      smsContainer.innerHTML = state.smsLogs
+        .map((sms) => {
+          return `
+            <div class="rounded-xl border bg-white dark:bg-zinc-900/90 border-red-200 dark:border-red-500/25 p-3.5 shadow-2xs">
+              <div class="flex items-center justify-between gap-2 mb-1.5">
+                <span class="text-[11px] font-mono font-semibold text-red-700 dark:text-red-400">${sms.time}</span>
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/25">
+                  &#10003; ${sms.status}
+                </span>
+              </div>
+              <p class="text-xs text-slate-800 dark:text-zinc-200 leading-relaxed break-words">${sms.text}</p>
+            </div>
+          `;
+        })
+        .join("");
+
+      const listContainer = document.getElementById("history-list-container");
+      if (state.history.length === 0) {
+        listContainer.innerHTML = `
+          <div class="px-5 py-10 text-center">
+            <p class="text-xs font-semibold text-slate-600 dark:text-zinc-300">Belum ada riwayat lokasi terekam</p>
+            <p class="text-[11px] text-slate-400 dark:text-zinc-500 mt-1">Titik perjalanan akan muncul otomatis saat tongkat mengirimkan data telemetri.</p>
+          </div>
+        `;
+      } else {
+        // Tampilkan 60 data terbaru di list modal agar tetap ringan saat scrolling, semua data tetap ikut saat Ekspor CSV
+        const visibleRows = state.history.slice(0, 60);
+        listContainer.innerHTML = visibleRows
+          .map((row) => {
+            const isSelected = row.id === state.selectedHistoryId;
+            const isGpsValid = row.gpsValid !== false && !(row.lat === 0 && row.lng === 0);
+            const rowBg = isSelected
+              ? "bg-indigo-50/70 dark:bg-sky-500/5"
+              : "hover:bg-slate-50/90 dark:hover:bg-zinc-900/70";
+
+            let badge = `<span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/25">Normal</span>`;
+            if (row.status === "Halangan") {
+              badge = `<span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/25">Halangan</span>`;
+            } else if (row.status === "SOS") {
+              badge = `<span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-100 dark:bg-red-500/15 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-500/30">SOS</span>`;
+            }
+
+            const sourceBadge =
+              row.source === "littlefs"
+                ? `<span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/25">LittleFS Sync</span>`
+                : "";
+
+            const btnClass = isSelected
+              ? "px-3 py-2 sm:py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 dark:bg-sky-400 text-white dark:text-zinc-950 shadow-2xs transition flex-shrink-0 touch-manipulation"
+              : "px-3 py-2 sm:py-1.5 rounded-xl text-xs font-semibold text-indigo-600 dark:text-zinc-200 bg-indigo-50/70 dark:bg-zinc-900 hover:bg-indigo-100 dark:hover:bg-zinc-800 border border-indigo-200/80 dark:border-zinc-800 transition flex-shrink-0 touch-manipulation";
+
+            const actionControl = isGpsValid
+              ? `<button type="button" onclick="focusHistoryPoint(${row.id})" class="${btnClass}">Lihat di Peta</button>`
+              : `<span class="px-2.5 py-1.5 rounded-xl text-[11px] font-medium text-slate-400 dark:text-zinc-500 bg-slate-100 dark:bg-zinc-900 border border-slate-200/70 dark:border-zinc-800 flex-shrink-0">Tanpa Fix GPS</span>`;
+
+            const coordLine = isGpsValid
+              ? `${row.lat.toFixed(6)}, ${row.lng.toFixed(6)}`
+              : `Koordinat belum tersedia`;
+
+            return `
+              <div class="px-5 py-3.5 ${rowBg} transition-colors flex items-center justify-between gap-3">
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-2 mb-1">
+                    <span class="text-xs font-mono font-bold text-slate-700 dark:text-zinc-200">${row.time}</span>
+                    ${badge}
+                    ${sourceBadge}
+                    <span class="text-[11px] text-slate-400 dark:text-zinc-500">• Jarak ${formatDistanceText(row.distance)}</span>
+                  </div>
+                  <p class="text-xs font-semibold text-slate-900 dark:text-zinc-100 truncate">${row.area}</p>
+                  <p class="text-[11px] font-mono text-indigo-600 dark:text-sky-400 mt-0.5">${coordLine}</p>
+                </div>
+                ${actionControl}
+              </div>
+            `;
+          })
+          .join("");
+      }
+
+      refreshIcons();
+    }
+
+    // -----------------------------------------------------------------------
+    // 7. HELPERS WAKTU & TOAST
+    // -----------------------------------------------------------------------
+    function getShortTime() {
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, "0");
+      const mm = String(now.getMinutes()).padStart(2, "0");
+      return `${hh}:${mm} WIB`;
+    }
+
+    function getFullTimestamp() {
+      const now = new Date();
+      const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+      const dd = String(now.getDate()).padStart(2, "0");
+      const mmm = months[now.getMonth()];
+      const yyyy = now.getFullYear();
+      return `${dd} ${mmm} ${yyyy}, ${getShortTime()}`;
+    }
+
+    function showToast(text) {
+      const container = document.getElementById("toast-container");
+      const toast = document.createElement("div");
+      toast.className = "bg-slate-900 dark:bg-zinc-900/95 dark:backdrop-blur-md text-white dark:text-zinc-100 text-xs font-medium px-3.5 py-2.5 rounded-xl shadow-lg border border-slate-700 dark:border-zinc-800 transition-opacity duration-300";
+      toast.textContent = text;
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.classList.add("opacity-0");
+        setTimeout(() => toast.remove(), 300);
+      }, 2400);
+    }
+  </script>
+</body>
+</html>
