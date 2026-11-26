@@ -263,16 +263,6 @@
           </div>
 
           <div class="flex items-center gap-2 flex-shrink-0">
-            <span class="hidden sm:inline-block text-[11px] font-mono font-semibold text-red-900 dark:text-red-200 bg-white/90 dark:bg-zinc-900 px-2.5 py-1 rounded-lg border border-red-200 dark:border-zinc-800">
-              Pendamping: <span id="guardian-phone-display">0812-3456-7890</span>
-            </span>
-            <button
-              type="button"
-              onclick="togglePhoneEditor()"
-              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-zinc-900 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-zinc-800 border border-red-200 dark:border-zinc-800 transition touch-manipulation"
-            >
-              Ubah Nomor
-            </button>
             <button
               type="button"
               onclick="dismissSOS()"
@@ -281,33 +271,6 @@
               class="w-7 h-7 rounded-lg bg-white/90 dark:bg-zinc-900 text-red-700 dark:text-red-300 hover:bg-red-200/70 dark:hover:bg-zinc-800 border border-red-200 dark:border-zinc-800 flex items-center justify-center transition touch-manipulation"
             >
               <i data-lucide="x" class="w-3.5 h-3.5"></i>
-            </button>
-          </div>
-        </div>
-
-        <!-- Form Ubah Nomor Pendamping (Inline) -->
-        <div id="phone-editor-box" class="hidden px-4 sm:px-5 pt-3 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-          <input
-            type="text"
-            id="guardian-phone-input"
-            value="0812-3456-7890"
-            placeholder="Contoh: 0812-3456-7890"
-            class="flex-1 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-mono bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 border border-red-300 dark:border-zinc-700 focus:outline-none focus:border-red-500"
-          />
-          <div class="flex items-center gap-2">
-            <button
-              type="button"
-              onclick="saveGuardianPhone()"
-              class="flex-1 sm:flex-none px-3.5 py-2 sm:py-1.5 rounded-lg text-xs font-semibold bg-red-600 hover:bg-red-500 text-white transition"
-            >
-              Simpan
-            </button>
-            <button
-              type="button"
-              onclick="togglePhoneEditor(false)"
-              class="flex-1 sm:flex-none px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-200 border border-slate-200 dark:border-zinc-700 transition"
-            >
-              Batal
             </button>
           </div>
         </div>
@@ -706,7 +669,6 @@
     const MQTT_BROKER_URL   = "wss://broker.emqx.io:8084/mqtt";
     const MQTT_TOPIC        = "tongkatpintar/device01/telemetry";
     const HISTORY_STORE_KEY = "smartcane_history_v1";
-    const PHONE_STORE_KEY   = "smartcane_guardian_phone_v1";
     const MAX_STORED_LOGS   = 1000;
 
     function getSavedTheme() {
@@ -734,14 +696,6 @@
       } catch (e) {}
     }
 
-    function getSavedGuardianPhone() {
-      try {
-        const saved = localStorage.getItem(PHONE_STORE_KEY);
-        if (saved) return saved;
-      } catch (e) {}
-      return "0812-3456-7890";
-    }
-
     const initialHistory = getSavedHistory();
     const latestValidPoint = initialHistory.find((h) => h.gpsValid !== false);
 
@@ -751,7 +705,6 @@
       area: latestValidPoint ? latestValidPoint.area : "Menunggu data GPS dari hardware...",
       distance: initialHistory.length > 0 ? initialHistory[0].distance : 0,
       sosActive: false,
-      guardianPhone: getSavedGuardianPhone(),
       lastUpdated: initialHistory.length > 0 ? (initialHistory[0].fullTimestamp || initialHistory[0].time) : "Menunggu pembaruan perangkat...",
       selectedHistoryId: initialHistory.length > 0 ? initialHistory[0].id : null,
       mapLayerType: "street",
@@ -1449,7 +1402,7 @@
     }
 
     // -----------------------------------------------------------------------
-    // 5. POP-UP RIWAYAT LOKASI, INTERAKSI PETA & NOMOR PENDAMPING
+    // 5. POP-UP RIWAYAT LOKASI & INTERAKSI PETA
     // -----------------------------------------------------------------------
     function openHistoryModal() {
       const modal = document.getElementById("history-modal");
@@ -1514,36 +1467,6 @@
       showToast(`Koordinat ${coordText} tersalin.`);
     }
 
-    function togglePhoneEditor(forceState = null) {
-      const box = document.getElementById("phone-editor-box");
-      const input = document.getElementById("guardian-phone-input");
-      const shouldShow = forceState !== null ? forceState : box.classList.contains("hidden");
-
-      if (shouldShow) {
-        input.value = state.guardianPhone;
-        box.classList.remove("hidden");
-        input.focus();
-      } else {
-        box.classList.add("hidden");
-      }
-    }
-
-    function saveGuardianPhone() {
-      const input = document.getElementById("guardian-phone-input");
-      const cleaned = input.value.trim();
-      if (!cleaned) {
-        showToast("Nomor pendamping tidak boleh kosong.");
-        return;
-      }
-      state.guardianPhone = cleaned;
-      try {
-        localStorage.setItem(PHONE_STORE_KEY, cleaned);
-      } catch (e) {}
-      document.getElementById("guardian-phone-display").textContent = state.guardianPhone;
-      togglePhoneEditor(false);
-      showToast(`Nomor pendamping diperbarui ke ${state.guardianPhone}.`);
-    }
-
     // -----------------------------------------------------------------------
     // 6. RENDER UI
     // -----------------------------------------------------------------------
@@ -1574,7 +1497,6 @@
 
       document.getElementById("last-updated-text").textContent =
         state.lastUpdated !== "Menunggu pembaruan perangkat..." ? `Diperbarui: ${state.lastUpdated}` : state.lastUpdated;
-      document.getElementById("guardian-phone-display").textContent = state.guardianPhone;
 
       const smsContainer = document.getElementById("sms-list");
       smsContainer.innerHTML = state.smsLogs
